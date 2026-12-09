@@ -5,6 +5,12 @@ from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import HumanMessage
 import matplotlib.pyplot as plt
 
+CURRENCY = "₹"
+
+def money(value):
+    """Format a number as currency, e.g. 1234.5 -> '₹1,234.50'."""
+    return f"{CURRENCY}{value:,.2f}"
+
 st.set_page_config(
     page_title="Expense Tracker",
     page_icon="💵",
@@ -147,23 +153,23 @@ if uploaded_file is not None:
         
         col1, col2, col3 = st.columns(3)
         with col1:
-            st.metric("Total Expenses", f"${total_expenses:.2f}")
+            st.metric("Total Expenses", f"money({total_expenses:.2f})")
         with col2:
-            st.metric("Budget", f"${budget:.2f}")
+            st.metric("Budget", f"money({budget:.2f})")
         with col3:
             if remaining_budget > 0:
-                st.metric("Remaining Budget", f"${remaining_budget:.2f}")
+                st.metric("Remaining Budget", f"money({remaining_budget:.2f})")
             else:
-                st.metric("Over Budget", f"${-remaining_budget:.2f}")
+                st.metric("Over Budget", f"money({-remaining_budget:.2f})")
 
         if remaining_budget > 0:
             now            = pd.Timestamp.now()
             days_in_month  = pd.Period(now, freq='M').days_in_month
             remaining_days = days_in_month - now.day
             daily_budget   = remaining_budget / remaining_days if remaining_days > 0 else remaining_budget
-            st.success(f"You can spend ${daily_budget:.2f} per day for the rest of the month.")
+            st.success(f"You can spend {money(daily_budget)} per day for the rest of the month.")
         else:
-            st.error(f"You have exceeded your budget by ${-remaining_budget:.2f}!")
+            st.error(f"You have exceeded your budget by {money(-remaining_budget)}!")
 
         # AI Report
         st.divider()
@@ -183,23 +189,35 @@ if uploaded_file is not None:
                     .to_string()
                 )
 
-                prompt = f"""
-You are an expert personal finance advisor.
-Analyze this monthly spending summary:
+                prompt = f"""You are a practical personal finance advisor. Review this month's spending and give specific, realistic advice.
 
-- Total Monthly Budget Allowed: ${budget:.2f}
-- Total Amount Spent: ${total_expenses:.2f}
-- Budget Remaining: ${remaining_budget:.2f}
+## Spending data
+- Monthly budget: {money(budget)}
+- Spent so far: {money(total_expenses)} ({percent_used:.0f}% of budget)
+- Remaining: {money(remaining_budget)}
+- Days left in the month: {days_left}
 
-Breakdown by category:
+Spending by category (highest first):
 {category_summary}
 
-Provide a concise, professional report covering:
-1. Key takeaways on where the user is spending heavily.
-2. Actionable areas where they can cut back.
-3. Strategic suggestions to stay within budget going forward.
+## Your report
+Write the report in markdown with exactly these three sections:
 
-Keep the tone encouraging and use bullet points.
+### Where your money is going
+2–3 bullets on the biggest categories. Quote the actual amounts and their share of total spending.
+
+### Where to cut back
+2–3 bullets, each naming a specific category and a realistic amount to save per month.
+
+### Plan for the rest of the month
+2–3 bullets on how to finish the month within budget, using the remaining amount and days left.
+If the user is already over budget, say so clearly but kindly, and focus on limiting further damage.
+
+## Rules
+- Base every point on the numbers above. Do not give generic advice like "make a budget" or "track your expenses".
+- Use {CURRENCY} for all amounts.
+- Keep the whole report under 200 words. Keep the tone encouraging, not preachy.
+- Do not add an introduction, conclusion, or disclaimers.
 """
                 with st.spinner("Gemini is analyzing your spending habits..."):
                     try:
@@ -335,22 +353,22 @@ else:
             st.subheader("Expense Summary")
             cols = st.columns(3)
             with cols[0]:
-                st.metric("Total Expenses", f"${total_expenses:.2f}")
+                st.metric("Total Expenses", f"money({total_expenses:.2f})")
             with cols[1]:
-                st.metric("Budget", f"${budget:.2f}")
+                st.metric("Budget", f"money({budget:.2f})")
             with cols[2]:
                 if remaining_budget > 0:
-                    st.metric("Remaining Budget", f"${remaining_budget:.2f}")
+                    st.metric("Remaining Budget", f"money({remaining_budget:.2f})")
                 else:
-                    st.metric("Over Budget", f"${-remaining_budget:.2f}")
+                    st.metric("Over Budget", f"money({-remaining_budget:.2f})")
             if remaining_budget > 0:
                 now            = pd.Timestamp.now()
                 days_in_month  = pd.Period(now, freq='M').days_in_month
                 remaining_days = days_in_month - now.day
                 daily_budget   = remaining_budget / remaining_days if remaining_days > 0 else remaining_budget
-                st.success(f"You can spend ${daily_budget:.2f} per day for the rest of the month.")
+                st.success(f"You can spend {money(daily_budget)} per day for the rest of the month.")
             else:
-                st.error(f"You have exceeded your budget by ${-remaining_budget:.2f}!")
+                st.error(f"You have exceeded your budget by {money(-remaining_budget)}!")
         if not st.session_state.expenses.empty:
             csv = (
                 st.session_state.expenses
@@ -386,9 +404,9 @@ else:
 You are an expert personal finance advisor.
 Analyze this monthly spending summary:
 
-- Total Monthly Budget Allowed: ${budget:.2f}
-- Total Amount Spent: ${total_expenses:.2f}
-- Budget Remaining: ${remaining_budget:.2f}
+- Total Monthly Budget Allowed: {money(budget)}
+- Total Amount Spent: {money(total_expenses)}
+- Budget Remaining: {money(remaining_budget)}
 
 Breakdown by category:
 {category_summary}
