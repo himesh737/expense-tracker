@@ -6,6 +6,9 @@ from langchain_core.messages import HumanMessage
 import matplotlib.pyplot as plt
 import calendar
 from datetime import date
+from pathlib import Path
+
+SAMPLE_FILE = Path(__file__).parent / "expenses.csv"
 
 today = date.today()
 days_in_month = calendar.monthrange(today.year, today.month)[1]
@@ -138,8 +141,27 @@ html body div.stApp button[data-testid^="baseButton-"]:active {
 budget = st.number_input("Please enter your budget for the current month", min_value=0.0, step=100.0)
 uploaded_file = st.file_uploader("Upload your expenses file", type=["csv", "xlsx", "xls"])
 
+# A button is only True on the rerun right after the click, so remember the
+# choice in session_state; otherwise the sample data vanishes on the next click.
+def use_sample_data(on):
+    st.session_state.use_sample = on
+    st.session_state.calculated = False  # don't show results from a previous dataset
+    st.session_state.report = None
+
 if uploaded_file is not None:
-    if uploaded_file.name.endswith(".csv"):
+    if st.session_state.get("use_sample"):
+        use_sample_data(False)
+elif st.session_state.get("use_sample"):
+    st.info("Showing sample data. Upload your own file to replace it.")
+    st.button("Clear sample data", on_click=use_sample_data, args=(False,))
+else:
+    st.button("Try sample data", on_click=use_sample_data, args=(True,))
+
+if uploaded_file is not None or st.session_state.get("use_sample"):
+    if uploaded_file is None:
+        df = pd.read_csv(SAMPLE_FILE, skipinitialspace=True)
+        df.columns = df.columns.str.strip()
+    elif uploaded_file.name.endswith(".csv"):
         df = pd.read_csv(uploaded_file, skipinitialspace=True)
         df.columns = df.columns.str.strip()
     else:
@@ -152,6 +174,7 @@ if uploaded_file is not None:
         df[amount_col] = pd.to_numeric(df[amount_col].astype(str).str.replace(r'[^\d.\-]', '', regex=True),errors="coerce").fillna(0)
 
         st.session_state.calculated       = True
+        st.session_state.report           = None
         st.session_state.df               = df
         st.session_state.total_expenses   = df[amount_col].sum()
         st.session_state.remaining_budget = budget - st.session_state.total_expenses
@@ -244,9 +267,13 @@ If the user is already over budget, say so clearly but kindly, and focus on limi
                             api_key=api_key
                         )
                         response = llm.invoke([HumanMessage(content=prompt)])
-                        st.markdown(response_text(response.content))
+                        st.session_state.report = response_text(response.content)
                     except Exception as e:
                         st.error(f"Failed to generate report. Error: {e}")
+
+        # Shown from session_state so the report survives later reruns
+        if st.session_state.get("report"):
+            st.markdown(st.session_state.report)
 
         # Expense Visualization Section
         st.divider()
@@ -277,7 +304,7 @@ If the user is already over budget, say so clearly but kindly, and focus on limi
 
         left_space, chart_col, right_space = st.columns([1, 2, 1]) 
         with chart_col:
-            st.pyplot(fig, use_container_width=True)
+            st.pyplot(fig, width="stretch")
 
         # Export Section
         st.divider()
@@ -318,6 +345,7 @@ else:
                 "Amount": [amount]
             })
 
+            st.session_state.report = None
             st.session_state.expenses = pd.concat([st.session_state.expenses, new_expense],ignore_index=True)
             st.success("Expense added successfully!")
 
@@ -336,7 +364,7 @@ else:
             edited_df = st.data_editor(
                 display_df,
                 hide_index=True,
-                use_container_width=True,
+                width="stretch",
                 column_config={
                     "S.No": st.column_config.NumberColumn(
                         "S.No",
@@ -357,6 +385,7 @@ else:
 
                 st.session_state.expenses = (remaining_rows[["Date", "Category", "Amount"]].reset_index(drop=True))
 
+                st.session_state.report = None
                 st.success("Selected expenses deleted!")
                 st.rerun()
 
@@ -457,9 +486,13 @@ If the user is already over budget, say so clearly but kindly, and focus on limi
                                 api_key=api_key
                             )
                             response = llm.invoke([HumanMessage(content=prompt)])
-                            st.markdown(response_text(response.content))
+                            st.session_state.report = response_text(response.content)
                         except Exception as e:
-                            st.error(f"Failed to generate report. Error: {e}")    
+                            st.error(f"Failed to generate report. Error: {e}")
+
+            # Shown from session_state so the report survives later reruns
+            if st.session_state.get("report"):
+                st.markdown(st.session_state.report)
             
 
             # Expense Visualization Section
