@@ -199,8 +199,8 @@ if uploaded_file is not None or st.session_state.get("use_sample"):
 
     # Pre-select the columns whose names look right (falls back to the first column)
     cols = list(df.columns)
-    amount_idx   = next((i for i, c in enumerate(cols) if "amount" in c.lower()), 0)
-    category_idx = next((i for i, c in enumerate(cols) if "categ" in c.lower()), 0)
+    amount_idx   = next((i for i, c in enumerate(cols) if "amount" in str(c).lower()), 0)
+    category_idx = next((i for i, c in enumerate(cols) if "categ" in str(c).lower()), 0)
 
     amount_col   = st.selectbox("Please select the column that contains the amount/expenses:", cols, index=amount_idx)
     category_col = st.selectbox("Please select the column that contains the categories of your expenses:", cols, index=category_idx)
