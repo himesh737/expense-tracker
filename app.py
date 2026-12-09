@@ -4,6 +4,12 @@ from io import BytesIO
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import HumanMessage
 import matplotlib.pyplot as plt
+import calendar
+from datetime import date
+
+today = date.today()
+days_in_month = calendar.monthrange(today.year, today.month)[1]
+days_left = days_in_month - today.day + 1
 
 CURRENCY = "₹"
 
@@ -153,14 +159,14 @@ if uploaded_file is not None:
         
         col1, col2, col3 = st.columns(3)
         with col1:
-            st.metric("Total Expenses", f"money({total_expenses:.2f})")
+            st.metric("Total Expenses", money(total_expenses))
         with col2:
-            st.metric("Budget", f"money({budget:.2f})")
+            st.metric("Budget", money(budget))
         with col3:
             if remaining_budget > 0:
-                st.metric("Remaining Budget", f"money({remaining_budget:.2f})")
+                st.metric("Remaining Budget", money(remaining_budget))
             else:
-                st.metric("Over Budget", f"money({-remaining_budget:.2f})")
+                st.metric("Over Budget", money(-remaining_budget))
 
         if remaining_budget > 0:
             now            = pd.Timestamp.now()
@@ -189,6 +195,7 @@ if uploaded_file is not None:
                     .to_string()
                 )
 
+                percent_used = (total_expenses / budget * 100) if budget > 0 else 0
                 prompt = f"""You are a practical personal finance advisor. Review this month's spending and give specific, realistic advice.
 
 ## Spending data
@@ -353,14 +360,14 @@ else:
             st.subheader("Expense Summary")
             cols = st.columns(3)
             with cols[0]:
-                st.metric("Total Expenses", f"money({total_expenses:.2f})")
+                st.metric("Total Expenses", money(total_expenses))
             with cols[1]:
-                st.metric("Budget", f"money({budget:.2f})")
+                st.metric("Budget", money(budget))
             with cols[2]:
                 if remaining_budget > 0:
-                    st.metric("Remaining Budget", f"money({remaining_budget:.2f})")
+                    st.metric("Remaining Budget", money(remaining_budget))
                 else:
-                    st.metric("Over Budget", f"money({-remaining_budget:.2f})")
+                    st.metric("Over Budget", money(-remaining_budget))
             if remaining_budget > 0:
                 now            = pd.Timestamp.now()
                 days_in_month  = pd.Period(now, freq='M').days_in_month
