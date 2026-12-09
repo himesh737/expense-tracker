@@ -67,7 +67,7 @@ if "expenses" not in st.session_state:
     st.session_state.expenses = pd.DataFrame(columns=["Date", "Category", "Amount"])
 
 st.title("💹 BudgetWise")
-st.html("<h3>An AI powered smart budgeting and expense management dashboard<h3>")
+st.html("<h3>An AI-powered smart budgeting and expense management dashboard</h3>")
 
 st.markdown("""
 <style>
@@ -197,8 +197,13 @@ if uploaded_file is not None or st.session_state.get("use_sample"):
     else:
         df = pd.read_excel(uploaded_file)
 
-    amount_col   = st.selectbox("Please select the column that contains the amount/expenses:", df.columns)
-    category_col = st.selectbox("Please select the column that contains the categories of your expenses:", df.columns)
+    # Pre-select the columns whose names look right (falls back to the first column)
+    cols = list(df.columns)
+    amount_idx   = next((i for i, c in enumerate(cols) if "amount" in c.lower()), 0)
+    category_idx = next((i for i, c in enumerate(cols) if "categ" in c.lower()), 0)
+
+    amount_col   = st.selectbox("Please select the column that contains the amount/expenses:", cols, index=amount_idx)
+    category_col = st.selectbox("Please select the column that contains the categories of your expenses:", cols, index=category_idx)
 
     if st.button("Calculate Expenses"):
         df[amount_col] = parse_amounts(df[amount_col])
@@ -207,13 +212,13 @@ if uploaded_file is not None or st.session_state.get("use_sample"):
         st.session_state.report           = None
         st.session_state.df               = df
         st.session_state.total_expenses   = df[amount_col].sum()
-        st.session_state.remaining_budget = budget - st.session_state.total_expenses
         st.session_state.amount_col       = amount_col
         st.session_state.category_col     = category_col
 
     if st.session_state.get("calculated"):
         total_expenses   = st.session_state.total_expenses
-        remaining_budget = st.session_state.remaining_budget
+        # Recomputed so budget edits show up; rounded so float error (e.g. -0.000001) isn't "over budget"
+        remaining_budget = round(budget - total_expenses, 2) + 0.0  # "+ 0.0" turns -0.0 into 0.0
         df               = st.session_state.df
         amount_col       = st.session_state.amount_col
         category_col     = st.session_state.category_col
@@ -227,12 +232,14 @@ if uploaded_file is not None or st.session_state.get("use_sample"):
         with col2:
             st.metric("Budget", money(budget))
         with col3:
-            if remaining_budget > 0:
+            if remaining_budget >= 0:
                 st.metric("Remaining Budget", money(remaining_budget))
             else:
                 st.metric("Over Budget", money(-remaining_budget))
 
-        if remaining_budget > 0:
+        if budget <= 0:
+            st.info("Enter your monthly budget at the top to see your remaining and daily budget.")
+        elif remaining_budget >= 0:
             daily_budget = remaining_budget / days_left
             st.success(f"You can spend {money(daily_budget)} per day for the rest of the month.")
         else:
@@ -301,10 +308,10 @@ If the user is already over budget, say so clearly but kindly, and focus on limi
         st.divider()
         st.subheader("📊 Expense Visualization")
 
-        st.bar_chart(df.groupby(category_col)[amount_col].sum().round(2), sort = True, horizontal=True, color = "#019FE8")
-        
         df[category_col] = df[category_col].fillna("Uncategorized")
         category_data = df.groupby(category_col)[amount_col].sum().round(2)
+
+        st.bar_chart(category_data, sort=True, horizontal=True, color="#019FE8")
 
         fig, ax = plt.subplots(figsize=(4, 4), facecolor="#1E293B")
         ax.set_facecolor("#1E293B")
@@ -418,7 +425,7 @@ else:
         st.button("Calculate Expenses", on_click=lambda: st.session_state.update(calculated=True))
         # Computed on every rerun so "Generate Report" works even before "Calculate Expenses"
         total_expenses = st.session_state.expenses["Amount"].sum()
-        remaining_budget = budget - total_expenses
+        remaining_budget = round(budget - total_expenses, 2) + 0.0  # "+ 0.0" turns -0.0 into 0.0
         if st.session_state.get("calculated"):
             st.subheader("Expense Summary")
             cols = st.columns(3)
@@ -427,11 +434,13 @@ else:
             with cols[1]:
                 st.metric("Budget", money(budget))
             with cols[2]:
-                if remaining_budget > 0:
+                if remaining_budget >= 0:
                     st.metric("Remaining Budget", money(remaining_budget))
                 else:
                     st.metric("Over Budget", money(-remaining_budget))
-            if remaining_budget > 0:
+            if budget <= 0:
+                st.info("Enter your monthly budget at the top to see your remaining and daily budget.")
+            elif remaining_budget >= 0:
                 daily_budget = remaining_budget / days_left
                 st.success(f"You can spend {money(daily_budget)} per day for the rest of the month.")
             else:
@@ -513,10 +522,10 @@ If the user is already over budget, say so clearly but kindly, and focus on limi
             st.divider()
             st.subheader("📊 Expense Visualization")
 
-            st.bar_chart(edited_df.groupby("Category")["Amount"].sum().round(2), sort = True, horizontal=True, color = "#019FE8")
-            
             edited_df["Category"] = edited_df["Category"].fillna("Uncategorized")
             category_data = edited_df.groupby("Category")["Amount"].sum().round(2)
+
+            st.bar_chart(category_data, sort=True, horizontal=True, color="#019FE8")
 
             fig, ax = plt.subplots(figsize=(4, 4), facecolor="#1E293B")
             ax.set_facecolor("#1E293B")

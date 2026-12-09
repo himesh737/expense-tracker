@@ -33,7 +33,7 @@ Python · Streamlit · Pandas · Matplotlib · LangChain · Google Gemini 2.5 Fl
 ## Getting started
 
 ### Prerequisites
-- Python 3.9 or higher
+- Python 3.10 or higher
 - A Google Gemini API key ([get one from Google AI Studio](https://aistudio.google.com/app/apikey)). Needed only for the AI report; everything else works without it.
 
 ### Installation
@@ -72,7 +72,7 @@ The app opens at `http://localhost:8501`.
 
 **Upload mode**
 1. Enter your monthly budget.
-2. Upload a CSV or Excel file (try the included `expenses.csv`).
+2. Upload a CSV or Excel file, or click **Try sample data**.
 3. Choose the amount column and the category column.
 4. Click **Calculate Expenses** to see the summary and charts.
 5. Click **Generate Report** for the AI analysis.
@@ -80,7 +80,7 @@ The app opens at `http://localhost:8501`.
 **Manual mode**
 1. Turn on **Manually input expenses**.
 2. Enter your budget and add expenses using the form.
-3. Edit or remove rows in the table.
+3. Tick **Delete** next to rows and click **Delete Selected Expenses**.
 4. Calculate, generate the report, or download your expenses as CSV.
 
 ### Input file format
