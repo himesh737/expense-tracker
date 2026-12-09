@@ -17,6 +17,16 @@ def money(value):
     """Format a number as currency, e.g. 1234.5 -> '₹1,234.50'."""
     return f"{CURRENCY}{value:,.2f}"
 
+def response_text(content):
+    """Gemini may return a list of content blocks instead of a string; keep only the text."""
+    if isinstance(content, str):
+        return content
+    return "".join(
+        block.get("text", "") if isinstance(block, dict) else str(block)
+        for block in content
+        if not isinstance(block, dict) or block.get("type") == "text"
+    )
+
 st.set_page_config(
     page_title="Expense Tracker",
     page_icon="💵",
@@ -123,13 +133,14 @@ html body div.stApp button[data-testid^="baseButton-"]:active {
 }
 </style>
 """, unsafe_allow_html=True)
+
 # Input Section
 budget = st.number_input("Please enter your budget for the current month", min_value=0.0, step=100.0)
 uploaded_file = st.file_uploader("Upload your expenses file", type=["csv", "xlsx", "xls"])
 
 if uploaded_file is not None:
     if uploaded_file.name.endswith(".csv"):
-        df = pd.read_csv(uploaded_file)
+        df = pd.read_csv(uploaded_file, skipinitialspace=True)
         df.columns = df.columns.str.strip()
     else:
         df = pd.read_excel(uploaded_file)
@@ -233,7 +244,7 @@ If the user is already over budget, say so clearly but kindly, and focus on limi
                             api_key=api_key
                         )
                         response = llm.invoke([HumanMessage(content=prompt)])
-                        st.markdown(response.content)
+                        st.markdown(response_text(response.content))
                     except Exception as e:
                         st.error(f"Failed to generate report. Error: {e}")
 
@@ -391,7 +402,7 @@ else:
 
             # AI Report
             st.divider()
-            st.subheader("🤖 AI-Generated Expense Report")
+            st.subheader("AI-Generated Expense Report")
 
             if st.button("Generate Report"):
                 api_key = st.secrets.get("GOOGLE_API_KEY")
@@ -406,24 +417,38 @@ else:
                         .round(2)
                         .to_string()
                     )
+                    
+                    days_left = pd.Period(pd.Timestamp.now(), freq='M').days_in_month - pd.Timestamp.now().day
+                    percent_used = (total_expenses / budget * 100) if budget > 0 else 0
+                    prompt = f"""You are a practical personal finance advisor. Review this month's spending and give specific, realistic advice.
 
-                    prompt = f"""
-You are an expert personal finance advisor.
-Analyze this monthly spending summary:
+## Spending data
+- Monthly budget: {money(budget)}
+- Spent so far: {money(total_expenses)} ({percent_used:.0f}% of budget)
+- Remaining: {money(remaining_budget)}
+- Days left in the month: {days_left}
 
-- Total Monthly Budget Allowed: {money(budget)}
-- Total Amount Spent: {money(total_expenses)}
-- Budget Remaining: {money(remaining_budget)}
-
-Breakdown by category:
+Spending by category (highest first):
 {category_summary}
 
-Provide a concise, professional report covering:
-1. Key takeaways on where the user is spending heavily.
-2. Actionable areas where they can cut back.
-3. Strategic suggestions to stay within budget going forward.
+## Your report
+Write the report in markdown with exactly these three sections:
 
-Keep the tone encouraging and use bullet points.
+### Where your money is going
+2–3 bullets on the biggest categories. Quote the actual amounts and their share of total spending.
+
+### Where to cut back
+2–3 bullets, each naming a specific category and a realistic amount to save per month.
+
+### Plan for the rest of the month
+2–3 bullets on how to finish the month within budget, using the remaining amount and days left.
+If the user is already over budget, say so clearly but kindly, and focus on limiting further damage.
+
+## Rules
+- Base every point on the numbers above. Do not give generic advice like "make a budget" or "track your expenses".
+- Use {CURRENCY} for all amounts.
+- Keep the whole report under 200 words. Keep the tone encouraging, not preachy.
+- Do not add an introduction, conclusion, or disclaimers.
 """
                     with st.spinner("Gemini is analyzing your spending habits..."):
                         try:
@@ -432,7 +457,7 @@ Keep the tone encouraging and use bullet points.
                                 api_key=api_key
                             )
                             response = llm.invoke([HumanMessage(content=prompt)])
-                            st.markdown(response.content)
+                            st.markdown(response_text(response.content))
                         except Exception as e:
                             st.error(f"Failed to generate report. Error: {e}")    
             
@@ -471,7 +496,7 @@ Keep the tone encouraging and use bullet points.
 
             # Export Section
             st.divider()
-            st.subheader("⬇️ Export")
+            st.subheader("Export")
 
             buf_chart = BytesIO()
             fig.savefig(buf_chart, format="png", bbox_inches="tight", facecolor="#1E293B")
