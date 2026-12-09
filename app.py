@@ -12,13 +12,40 @@ SAMPLE_FILE = Path(__file__).parent / "expenses.csv"
 
 today = date.today()
 days_in_month = calendar.monthrange(today.year, today.month)[1]
-days_left = days_in_month - today.day + 1
+days_left = days_in_month - today.day + 1  # includes today, so always >= 1
 
 CURRENCY = "₹"
 
 def money(value):
     """Format a number as currency, e.g. 1234.5 -> '₹1,234.50'."""
     return f"{CURRENCY}{value:,.2f}"
+
+def parse_amounts(series):
+    """Turn text like '₹1,234.50', '$579.9' or 'Rs. 500' into numbers.
+
+    Pulls out the first number instead of deleting every non-digit, so the
+    dot in 'Rs.' is not mistaken for a decimal point ('Rs. 500' -> 500, not 0.5).
+    """
+    numbers = (
+        series.astype(str)
+        .str.replace(",", "", regex=False)
+        .str.extract(r"(-?\d+(?:\.\d+)?)", expand=False)
+    )
+    return pd.to_numeric(numbers, errors="coerce").fillna(0)
+
+def summarize_categories(data, category_col, amount_col):
+    """One line per category, highest spending first, e.g. '- Food: ₹500.00 (29% of spending)'."""
+    totals = (
+        data[category_col].fillna("Uncategorized")
+        .pipe(lambda cats: data[amount_col].groupby(cats).sum())
+        .sort_values(ascending=False)
+    )
+    grand_total = totals.sum()
+    return "\n".join(
+        f"- {category}: {money(amount)}"
+        + (f" ({amount / grand_total:.0%} of spending)" if grand_total > 0 else "")
+        for category, amount in totals.items()
+    )
 
 def response_text(content):
     """Gemini may return a list of content blocks instead of a string; keep only the text."""
@@ -139,7 +166,6 @@ html body div.stApp button[data-testid^="baseButton-"]:active {
 
 # Input Section
 budget = st.number_input("Please enter your budget for the current month", min_value=0.0, step=100.0)
-uploaded_file = st.file_uploader("Upload your expenses file", type=["csv", "xlsx", "xls"])
 
 # A button is only True on the rerun right after the click, so remember the
 # choice in session_state; otherwise the sample data vanishes on the next click.
@@ -148,13 +174,17 @@ def use_sample_data(on):
     st.session_state.calculated = False  # don't show results from a previous dataset
     st.session_state.report = None
 
-if uploaded_file is not None:
-    if st.session_state.get("use_sample"):
-        use_sample_data(False)
-elif st.session_state.get("use_sample"):
+# Any change of file (new upload, replaced or removed) resets the old results
+uploaded_file = st.file_uploader(
+    "Upload your expenses file",
+    type=["csv", "xlsx"],
+    on_change=use_sample_data, args=(False,),
+)
+
+if uploaded_file is None and st.session_state.get("use_sample"):
     st.info("Showing sample data. Upload your own file to replace it.")
     st.button("Clear sample data", on_click=use_sample_data, args=(False,))
-else:
+elif uploaded_file is None:
     st.button("Try sample data", on_click=use_sample_data, args=(True,))
 
 if uploaded_file is not None or st.session_state.get("use_sample"):
@@ -171,7 +201,7 @@ if uploaded_file is not None or st.session_state.get("use_sample"):
     category_col = st.selectbox("Please select the column that contains the categories of your expenses:", df.columns)
 
     if st.button("Calculate Expenses"):
-        df[amount_col] = pd.to_numeric(df[amount_col].astype(str).str.replace(r'[^\d.\-]', '', regex=True),errors="coerce").fillna(0)
+        df[amount_col] = parse_amounts(df[amount_col])
 
         st.session_state.calculated       = True
         st.session_state.report           = None
@@ -203,10 +233,7 @@ if uploaded_file is not None or st.session_state.get("use_sample"):
                 st.metric("Over Budget", money(-remaining_budget))
 
         if remaining_budget > 0:
-            now            = pd.Timestamp.now()
-            days_in_month  = pd.Period(now, freq='M').days_in_month
-            remaining_days = days_in_month - now.day
-            daily_budget   = remaining_budget / remaining_days if remaining_days > 0 else remaining_budget
+            daily_budget = remaining_budget / days_left
             st.success(f"You can spend {money(daily_budget)} per day for the rest of the month.")
         else:
             st.error(f"You have exceeded your budget by {money(-remaining_budget)}!")
@@ -222,12 +249,7 @@ if uploaded_file is not None or st.session_state.get("use_sample"):
                 st.warning("`GOOGLE_API_KEY` not added to `.streamlit/secrets.toml`.")
             else:
                 df[category_col] = df[category_col].fillna("Uncategorized")
-                category_summary = (
-                    df.groupby(category_col)[amount_col]
-                    .sum()
-                    .round(2)
-                    .to_string()
-                )
+                category_summary = summarize_categories(df, category_col, amount_col)
 
                 percent_used = (total_expenses / budget * 100) if budget > 0 else 0
                 prompt = f"""You are a practical personal finance advisor. Review this month's spending and give specific, realistic advice.
@@ -375,7 +397,7 @@ else:
                         help="Select expenses to delete"
                     )
                 },
-                disabled=["S.No"]
+                disabled=["S.No", "Date", "Category", "Amount"]
             )
             
             st.caption("To delete an expense, please select the check-box shown under the 'Delete' section and click 'Delete Selected Expenses'.")
@@ -394,9 +416,10 @@ else:
         
         st.divider()
         st.button("Calculate Expenses", on_click=lambda: st.session_state.update(calculated=True))
+        # Computed on every rerun so "Generate Report" works even before "Calculate Expenses"
+        total_expenses = st.session_state.expenses["Amount"].sum()
+        remaining_budget = budget - total_expenses
         if st.session_state.get("calculated"):
-            total_expenses = st.session_state.expenses["Amount"].sum()
-            remaining_budget = budget - total_expenses
             st.subheader("Expense Summary")
             cols = st.columns(3)
             with cols[0]:
@@ -409,10 +432,7 @@ else:
                 else:
                     st.metric("Over Budget", money(-remaining_budget))
             if remaining_budget > 0:
-                now            = pd.Timestamp.now()
-                days_in_month  = pd.Period(now, freq='M').days_in_month
-                remaining_days = days_in_month - now.day
-                daily_budget   = remaining_budget / remaining_days if remaining_days > 0 else remaining_budget
+                daily_budget = remaining_budget / days_left
                 st.success(f"You can spend {money(daily_budget)} per day for the rest of the month.")
             else:
                 st.error(f"You have exceeded your budget by {money(-remaining_budget)}!")
@@ -440,14 +460,8 @@ else:
                     st.warning("`GOOGLE_API_KEY` not added to `.streamlit/secrets.toml`.")
                 else:
                     edited_df["Category"] = edited_df["Category"].fillna("Uncategorized")
-                    category_summary = (
-                        edited_df.groupby("Category")["Amount"]
-                        .sum()
-                        .round(2)
-                        .to_string()
-                    )
+                    category_summary = summarize_categories(edited_df, "Category", "Amount")
                     
-                    days_left = pd.Period(pd.Timestamp.now(), freq='M').days_in_month - pd.Timestamp.now().day
                     percent_used = (total_expenses / budget * 100) if budget > 0 else 0
                     prompt = f"""You are a practical personal finance advisor. Review this month's spending and give specific, realistic advice.
 
