@@ -81,7 +81,7 @@ The app opens at `http://localhost:8501`.
 1. Turn on **Manually input expenses**.
 2. Enter your budget and add expenses using the form.
 3. Tick **Delete** next to rows and click **Delete Selected Expenses**.
-4. Calculate, generate the report, or download your expenses as CSV.
+4. Download your expenses as CSV, or click **Calculate Expenses** to see the summary, AI report and charts.
 
 ### Input file format
 
@@ -98,7 +98,11 @@ Petrol, 2000.0, Transportation
 
 ```
 expense-tracker/
-├── app.py               # Streamlit application
+├── app.py               # Streamlit UI: inputs, show_results(), page layout
+├── parsing.py           # Reading CSV/Excel files, cleaning amounts
+├── budget.py            # Budget maths, days left, money formatting
+├── report.py            # Gemini prompt and report generation
+├── charts.py            # Pie chart and PNG export
 ├── expenses.csv         # Sample expense data
 ├── requirements.txt     # Python dependencies
 ├── .devcontainer/       # GitHub Codespaces configuration
