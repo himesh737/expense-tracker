@@ -9,8 +9,8 @@ A Streamlit dashboard for tracking monthly expenses against a budget, with chart
 ## Features
 
 **Two ways to enter expenses**
-- **File upload:** import a `.csv` or `.xlsx` file, then choose which columns hold the amount and the category. Currency symbols and commas in the amount column are stripped automatically, and rows that can't be parsed are counted as 0.
-- **Manual entry:** add expenses one at a time (date, category, amount) from eight preset categories: Food, Transport, Entertainment, Healthcare, Utilities, Rent, Shopping, Miscellaneous. Edit or delete rows in an editable table and export the list to CSV.
+- **File upload:** import a `.csv` or `.xlsx` file, then choose which columns hold the amount and the category. Currency symbols and commas in the amount column are stripped automatically, and rows that can't be parsed are counted as 0. No file? Click **Try sample data** to explore the app with the included `expenses.csv`.
+- **Manual entry:** add expenses one at a time (date, category, amount) from eight preset categories: Food, Transport, Entertainment, Healthcare, Utilities, Rent, Shopping, Miscellaneous. Tick rows in the table to delete them, and export the list to CSV.
 
 **Budget tracking**
 - Total spent, budget, and remaining (or over-budget) amount

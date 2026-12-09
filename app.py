@@ -58,7 +58,7 @@ def response_text(content):
     )
 
 st.set_page_config(
-    page_title="Expense Tracker",
+    page_title="BudgetWise",
     page_icon="💵",
     layout="wide"
 )
@@ -352,7 +352,7 @@ else:
         categories = ["Food","Transport","Entertainment","Healthcare","Utilities","Rent","Shopping","Miscellaneous"]
 
         with st.form("expense_form"):
-            date = st.date_input("Date")
+            expense_date = st.date_input("Date")
             category = st.selectbox("Category", categories)
             amount = st.number_input("Amount", min_value=0.0, step=100.0)
 
@@ -362,7 +362,7 @@ else:
         st.subheader("My Expense Table")
         if submitted:
             new_expense = pd.DataFrame({
-                "Date": [date],
+                "Date": [expense_date],
                 "Category": [category],
                 "Amount": [amount]
             })
@@ -538,7 +538,7 @@ If the user is already over budget, say so clearly but kindly, and focus on limi
 
             left_space, chart_col, right_space = st.columns([1, 2, 1]) 
             with chart_col:
-                st.pyplot(fig)
+                st.pyplot(fig, width="stretch")
 
 
             # Export Section
