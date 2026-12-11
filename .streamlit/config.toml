@@ -1,0 +1,4 @@
+[server]
+# Don't try to open a browser on start (fails in WSL with "gio: Operation not supported").
+# Open http://localhost:8501 yourself instead.
+headless = true
