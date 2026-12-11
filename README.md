@@ -41,7 +41,7 @@ Python · Streamlit · Pandas · Matplotlib · LangChain · Google Gemini 2.5 Fl
 ## Getting started
 
 ### Prerequisites
-- Python 3.11 or higher
+- Python 3.12 or higher
 - A Google Gemini API key ([get one from Google AI Studio](https://aistudio.google.com/app/apikey)). Needed only for the AI report; everything else works without it.
 
 ### Installation
