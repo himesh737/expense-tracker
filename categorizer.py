@@ -59,7 +59,8 @@ def categorize(texts, model=None, ask_llm=None, min_confidence=MIN_CONFIDENCE):
     - Model: its prediction and confidence. Rows below min_confidence are usually
       merchants it hasn't seen, so they go to ask_llm (e.g. Gemini) if given. With
       no ask_llm, or if it returns None (failed / unavailable), they use the keyword
-      rules: on unseen merchants that scored 38.9% vs 12.4% for "Miscellaneous".
+      rules, which beat labelling them "Miscellaneous" on unseen merchants
+      (see train_categorizer.py output).
 
     Returns a DataFrame with columns category, confidence (None for rules) and source.
     """
@@ -72,12 +73,14 @@ def categorize(texts, model=None, ask_llm=None, min_confidence=MIN_CONFIDENCE):
         })
 
     proba = model.predict_proba(texts)
+    confidence = proba.max(axis=1)
     result = pd.DataFrame({
         "category": model.classes_[proba.argmax(axis=1)],
-        "confidence": proba.max(axis=1).round(2),
+        "confidence": confidence.round(2),  # rounded for display only
         "source": "model",
     })
-    unsure = result.index[result["confidence"] < min_confidence]
+    # Compare the exact value: rounding first would turn 0.497 into a "confident" 0.50
+    unsure = result.index[confidence < min_confidence]
     if len(unsure) == 0:
         return result
 

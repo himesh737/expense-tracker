@@ -1,4 +1,5 @@
 """BudgetWise: the Streamlit UI. The logic lives in parsing, budget, report and charts."""
+import os
 from pathlib import Path
 
 import joblib
@@ -12,6 +13,7 @@ from parsing import guess_column, parse_amounts, read_expenses
 from report import build_prompt, generate_report
 
 SAMPLE_FILE = Path(__file__).parent / "expenses.csv"
+BANK_SAMPLE_FILE = Path(__file__).parent / "data" / "synthetic_transactions.csv"
 MODEL_FILE = Path(__file__).parent / "models" / "categorizer.joblib"
 
 st.set_page_config(
@@ -129,9 +131,34 @@ def reset_results():
 
 # A button is only True on the rerun right after the click, so remember the
 # choice in session_state; otherwise the sample data vanishes on the next click.
-def use_sample_data(on):
-    st.session_state.use_sample = on
+def use_sample_data(kind):
+    """kind: None (no sample), "expenses" (expenses.csv) or "bank" (sample bank statement)."""
+    st.session_state.use_sample = kind
+    st.session_state.auto_categorise = kind == "bank"  # the bank sample shows off auto-categorisation
     reset_results()
+
+
+def load_sample(kind):
+    if kind == "bank":
+        # Hide the answers: a real statement has no category (or merchant) column
+        return read_expenses(BANK_SAMPLE_FILE).drop(columns=["category", "merchant"])
+    return read_expenses(SAMPLE_FILE)
+
+
+MISSING_KEY_HELP = (
+    "No `GOOGLE_API_KEY` found. Running locally: add it to `.streamlit/secrets.toml`. "
+    "On Streamlit Community Cloud: open the app's **⋮ menu → Settings → Secrets** and add "
+    '`GOOGLE_API_KEY = "your_key"`, then save.'
+)
+
+
+def get_api_key():
+    """The Gemini key from Streamlit secrets, or from an environment variable."""
+    try:
+        key = st.secrets.get("GOOGLE_API_KEY")
+    except Exception:  # no secrets file at all
+        key = None
+    return key or os.environ.get("GOOGLE_API_KEY")
 
 
 @st.cache_resource  # load the model once, not on every rerun
@@ -157,12 +184,12 @@ def auto_categorize(df, desc_col):
     if model is None:
         st.warning("No trained model found (run `python train_categorizer.py`), so keyword rules are used instead.")
     else:
-        api_key = st.secrets.get("GOOGLE_API_KEY")
+        api_key = get_api_key()
         use_gemini = st.checkbox(
             "Ask Gemini about transactions the model isn't sure about",
             disabled=not api_key, on_change=reset_results,
             help="Sends those transaction descriptions (with numbers removed) to Google Gemini. "
-                 + ("" if api_key else "Needs GOOGLE_API_KEY in .streamlit/secrets.toml."),
+                 + ("" if api_key else "\n\n" + MISSING_KEY_HELP),
         )
         if use_gemini:
             def ask_llm(batch):
@@ -212,9 +239,9 @@ def show_results(df, amount_col, category_col, budget):
     st.subheader("🤖 AI-Generated Expense Report")
 
     if st.button("Generate Report"):
-        api_key = st.secrets.get("GOOGLE_API_KEY")
+        api_key = get_api_key()
         if not api_key:
-            st.warning("`GOOGLE_API_KEY` not added to `.streamlit/secrets.toml`.")
+            st.warning(MISSING_KEY_HELP)
         else:
             prompt = build_prompt(budget, spent, remaining, days_left, totals)
             with st.spinner("Gemini is analyzing your spending habits..."):
@@ -249,7 +276,7 @@ def show_results(df, amount_col, category_col, budget):
 
 
 def upload_mode(uploaded_file, budget):
-    df = read_expenses(uploaded_file if uploaded_file is not None else SAMPLE_FILE)
+    df = read_expenses(uploaded_file) if uploaded_file is not None else load_sample(st.session_state.use_sample)
 
     # Pre-select the columns whose names look right (falls back to the first column)
     cols = list(df.columns)
@@ -260,7 +287,7 @@ def upload_mode(uploaded_file, budget):
     # Changing either of these changes the categories, so old results are reset
     auto = st.checkbox(
         "My file has no categories: auto-categorise using descriptions",
-        on_change=reset_results,
+        key="auto_categorise", on_change=reset_results,
     )
     if auto:
         desc_col = st.selectbox(
@@ -357,14 +384,23 @@ budget = st.number_input("Please enter your budget for the current month", min_v
 uploaded_file = st.file_uploader(
     "Upload your expenses file",
     type=["csv", "xlsx"],
-    on_change=use_sample_data, args=(False,),
+    on_change=use_sample_data, args=(None,),
 )
 
-if uploaded_file is None and st.session_state.get("use_sample"):
+if uploaded_file is None and st.session_state.get("use_sample") == "bank":
+    st.info(
+        "Showing a sample bank statement: 800 synthetic transactions with no category column, "
+        "auto-categorised from their descriptions. The model was trained on this data, so this "
+        "demonstrates the feature rather than its accuracy. Upload your own file to replace it."
+    )
+    st.button("Clear sample data", on_click=use_sample_data, args=(None,))
+elif uploaded_file is None and st.session_state.get("use_sample"):
     st.info("Showing sample data. Upload your own file to replace it.")
-    st.button("Clear sample data", on_click=use_sample_data, args=(False,))
+    st.button("Clear sample data", on_click=use_sample_data, args=(None,))
 elif uploaded_file is None:
-    st.button("Try sample data", on_click=use_sample_data, args=(True,))
+    col1, col2 = st.columns(2)
+    col1.button("Try sample data", on_click=use_sample_data, args=("expenses",), width="stretch")
+    col2.button("Try a sample bank statement", on_click=use_sample_data, args=("bank",), width="stretch")
 
 if uploaded_file is not None or st.session_state.get("use_sample"):
     upload_mode(uploaded_file, budget)

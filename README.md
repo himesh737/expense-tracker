@@ -16,6 +16,7 @@ A Streamlit dashboard for tracking monthly expenses against a budget, with chart
 
 **Auto-categorisation**
 - Bank statement with no category column? Tick **auto-categorise** and pick the description column (e.g. `UPI/DR/4351882/SWIGGY/YESB`).
+- To see it without your own statement, click **Try a sample bank statement**: 800 synthetic transactions with the category column removed, auto-categorised on load.
 - A TF-IDF + logistic regression model predicts the category, with a confidence score. It's fast, free and works offline for merchants it has seen.
 - Below 50% confidence (usually a merchant the model hasn't seen), the transaction goes to Gemini if you tick **Ask Gemini**, otherwise to keyword rules.
 - If no trained model is present, keyword rules are used for everything.
@@ -28,7 +29,12 @@ A Streamlit dashboard for tracking monthly expenses against a budget, with chart
 **AI spending report**
 - Sends a category-wise summary of your spending to Gemini 2.5 Flash
 - Returns where you spend the most, where to cut back, and how to stay within budget
-- Only the category totals and budget figures are sent for the report, not individual transactions. (Auto-categorisation sends the descriptions it is unsure about to Gemini only if you tick **Ask Gemini**; numbers are removed first.)
+- Only the category totals and budget figures are sent for the report, not individual transactions.
+
+**Privacy**
+- With **Ask Gemini** off (the default), auto-categorisation runs entirely on the server; no transaction leaves the app.
+- With it on, the descriptions the model is unsure about are sent to Google Gemini. Digits are removed first (account and reference numbers), but **names and UPI IDs remain**: a transfer such as `UPI/DR/…/DIVYA IYER/…/divyaiyeronline@ybl` is sent as `upi dr divya iyer axis divyaiyeronline ybl trip share`.
+- The names in the sample data are fictional.
 
 **Charts**
 - Horizontal bar chart of spending by category
@@ -36,13 +42,13 @@ A Streamlit dashboard for tracking monthly expenses against a budget, with chart
 
 ## Tech stack
 
-Python · Streamlit · Pandas · Matplotlib · LangChain · Google Gemini 2.5 Flash
+Python · Streamlit · Pandas · Matplotlib · scikit-learn · LangChain · Google Gemini 2.5 Flash · pytest · GitHub Actions
 
 ## Getting started
 
 ### Prerequisites
 - Python 3.12 or higher
-- A Google Gemini API key ([get one from Google AI Studio](https://aistudio.google.com/app/apikey)). Needed only for the AI report; everything else works without it.
+- A Google Gemini API key ([get one from Google AI Studio](https://aistudio.google.com/app/apikey)). Needed for the AI report, the optional **Ask Gemini** fallback and `compare_gemini.py`; everything else, including auto-categorisation with the trained model, works without it.
 
 ### Installation
 
@@ -64,7 +70,7 @@ Create `.streamlit/secrets.toml` in the project folder:
 GOOGLE_API_KEY = "your_api_key_here"
 ```
 
-This file is listed in `.gitignore`, so your key is never committed.
+This file is listed in `.gitignore`, so your key is never committed. On Streamlit Community Cloud, add the same line under the app's **Settings → Secrets** instead.
 
 ### Run
 
@@ -72,7 +78,9 @@ This file is listed in `.gitignore`, so your key is never committed.
 streamlit run app.py
 ```
 
-The app opens at `http://localhost:8501`.
+Then open `http://localhost:8501` in your browser. (`.streamlit/config.toml` runs Streamlit headless, so it doesn't try to open a browser itself; that attempt fails under WSL.)
+
+**Or use GitHub Codespaces:** open the repo in a Codespace. The dev container (Python 3.12) installs `requirements.txt`, runs `streamlit run app.py`, and opens the app in a preview tab on port 8501. Add your API key to `.streamlit/secrets.toml` there to use the Gemini features.
 
 ### Train the categoriser (optional)
 
@@ -90,12 +98,15 @@ To train on your own data: `python train_categorizer.py path/to/file.csv`, with 
 | Test | Keyword rules | Model | Model + rules when unsure | Model + Gemini when unsure | Gemini alone |
 |---|---|---|---|---|---|
 | Random 80/20 split (known merchants) | 37.3% | **88.7%** | | | |
-| Unseen merchants (5 splits) | 36.8% | 28.6% | 39.1% | | |
-| Unseen merchants (first 3 splits) | 33.6% | 28.0% | 37.1% | 88.4% | **92.7%** |
+| Unseen merchants (5 splits, `train_categorizer.py`) | 36.8% | 28.6% | 38.9% | | |
+| Unseen merchants (first 3 splits, `compare_gemini.py`) | 33.6% | 28.0% | 36.8% | 88.1% | **92.1%** |
+
+The first two rows are exactly reproducible. Gemini's answers vary slightly between runs, so its columns can move by about a point.
 
 What this shows:
 - The model is good at merchants it has seen and poor at new ones: a random split hides this, because the same merchants appear in train and test.
-- On new merchants, Gemini is far better. The hybrid sent 85% of unseen-merchant transactions to Gemini (about 6 s per 100).
+- When the model is unsure, falling back to keyword rules (38.9%) beats labelling those rows "Miscellaneous" (12.4%), so the app uses the rules.
+- On new merchants, Gemini is far better. The hybrid sent 86% of unseen-merchant transactions to Gemini (about 7 s per 100).
 - Gemini alone was the most accurate, but it sends every transaction to Google and is slower and costs money. The hybrid's value is that repeat merchants, most of a real statement, are handled locally.
 
 ### Tests
@@ -107,13 +118,11 @@ pytest
 
 The tests also run on GitHub Actions on every push and pull request.
 
-**Or use GitHub Codespaces:** the repo includes a dev container. Open it in a Codespace and the app installs its dependencies and starts automatically.
-
 ## Usage
 
 **Upload mode**
 1. Enter your monthly budget.
-2. Upload a CSV or Excel file, or click **Try sample data**.
+2. Upload a CSV or Excel file, or click **Try sample data** or **Try a sample bank statement**.
 3. Choose the amount column and the category column, or tick **auto-categorise** and choose the description column.
 4. Click **Calculate Expenses** to see the summary and charts.
 5. Click **Generate Report** for the AI analysis.
@@ -144,7 +153,7 @@ expense-tracker/
 ├── budget.py            # Budget maths, days left, money formatting
 ├── report.py            # Gemini prompt and report generation
 ├── charts.py            # Pie chart and PNG export
-├── categorizer.py       # Categories, text normalisation, keyword rules
+├── categorizer.py       # Categories, text cleaning, keyword rules, ML model, model → Gemini/rules fallback
 ├── train_categorizer.py # Trains the model; tests on random split and unseen merchants
 ├── compare_gemini.py    # Rules vs model vs model + Gemini on unseen merchants
 ├── data/                # Synthetic training data and the script that generates it
@@ -156,7 +165,8 @@ expense-tracker/
 ├── requirements-dev.txt # Adds pytest for running the tests
 ├── pytest.ini           # pytest settings
 ├── .github/workflows/   # GitHub Actions: runs the tests on every push
-├── .devcontainer/       # GitHub Codespaces configuration
+├── .devcontainer/       # GitHub Codespaces configuration (Python 3.12)
+├── .streamlit/config.toml # Runs Streamlit headless
 ├── LICENSE
 └── README.md
 ```
@@ -165,9 +175,10 @@ expense-tracker/
 
 | Problem | Fix |
 |---|---|
-| "`GOOGLE_API_KEY` not added to `.streamlit/secrets.toml`" | Create the file as shown above, then restart the app. |
+| "No `GOOGLE_API_KEY` found" | Locally: create `.streamlit/secrets.toml` as shown above, then restart the app. On Streamlit Cloud: **⋮ → Settings → Secrets**, add `GOOGLE_API_KEY = "your_key"` and save. Redeploying an app from scratch clears its secrets. |
 | Amounts show as 0 | Make sure you picked the correct amount column. |
 | Charts look wrong | Check that you picked the correct category column, and that it isn't empty. |
+| `ImportError: cannot import name ... from 'categorizer'` after pulling changes | Stop Streamlit (Ctrl+C) and run it again; it keeps already-imported modules in memory. |
 
 ## License
 

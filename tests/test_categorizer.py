@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 
 from categorizer import CATEGORIES, KEYWORDS, normalize, rule_predict
@@ -63,7 +64,7 @@ def test_confident_rows_keep_model_prediction(tiny_model):
 
 
 def test_unsure_rows_fall_back_to_rules_not_miscellaneous(tiny_model):
-    # On unseen merchants this fallback scored 38.9% vs 12.4% for "Miscellaneous"
+    # On unseen merchants this beat labelling them "Miscellaneous" (see train_categorizer.py)
     result = categorize([UNKNOWN], tiny_model, min_confidence=0.99)
     assert result.loc[0, "category"] == "Entertainment"
     assert result.loc[0, "source"] == "rules (model unsure)"
@@ -86,4 +87,20 @@ def test_llm_labels_outside_category_list_become_miscellaneous(tiny_model):
 def test_llm_failure_falls_back_to_rules(tiny_model):
     result = categorize([UNKNOWN], tiny_model, ask_llm=lambda b: None, min_confidence=0.99)
     assert result.loc[0, "category"] == "Entertainment"
+    assert result.loc[0, "source"] == "rules (model unsure)"
+
+
+
+class FixedConfidenceModel:
+    """Stands in for a trained model: always 'Food' with 0.497 confidence."""
+    classes_ = np.array(["Food", "Transport"])
+
+    def predict_proba(self, texts):
+        return np.array([[0.497, 0.503 - 0.006]] * len(texts))  # max is 0.497
+
+
+def test_threshold_uses_exact_confidence_not_rounded():
+    # 0.497 rounds to 0.50, but it is still below the 0.5 threshold
+    result = categorize([UNKNOWN], FixedConfidenceModel())
+    assert result.loc[0, "confidence"] == 0.50  # displayed rounded
     assert result.loc[0, "source"] == "rules (model unsure)"

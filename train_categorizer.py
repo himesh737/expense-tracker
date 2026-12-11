@@ -62,7 +62,7 @@ plt.close()
 # ---------------------------------------------------------------------------
 if "merchant" in df.columns:
     gss = GroupShuffleSplit(n_splits=5, test_size=0.25, random_state=0)
-    model_acc, rule_acc, hybrid_acc, confident_share, confident_acc = [], [], [], [], []
+    model_acc, rule_acc, hybrid_acc, misc_acc, confident_share, confident_acc = [], [], [], [], [], []
     for train_idx, test_idx in gss.split(df, groups=df["merchant"]):  # merchants never overlap
         train, test = df.iloc[train_idx], df.iloc[test_idx]
         m = make_model().fit(train.text, train.category)
@@ -73,6 +73,7 @@ if "merchant" in df.columns:
         model_acc.append(accuracy_score(test.category, p))
         rule_acc.append(accuracy_score(test.category, [rule_predict(t) for t in test.text]))
         hybrid_acc.append(accuracy_score(test.category, categorize(test.text, m)["category"]))  # what the app does
+        misc_acc.append(accuracy_score(test.category, np.where(confident, p, "Miscellaneous")))  # the rejected design
         confident_share.append(confident.mean())
         confident_acc.append(accuracy_score(test.category[confident], p[confident]) if confident.any() else np.nan)
 
@@ -80,6 +81,7 @@ if "merchant" in df.columns:
     print(f"ML model      accuracy {np.mean(model_acc):.1%} ± {np.std(model_acc):.1%}")
     print(f"Keyword rules accuracy {np.mean(rule_acc):.1%} ± {np.std(rule_acc):.1%}")
     print(f"Model, rules when unsure  {np.mean(hybrid_acc):.1%} ± {np.std(hybrid_acc):.1%}   <- the app without Gemini")
+    print(f"Model, Misc when unsure   {np.mean(misc_acc):.1%} ± {np.std(misc_acc):.1%}   (why unsure rows don't go to Miscellaneous)")
     print(f"Model is confident (>= {MIN_CONFIDENCE:.0%}) on {np.mean(confident_share):.0%} of rows, "
           f"and {np.nanmean(confident_acc):.1%} accurate on those.")
     print("The rest are what the app can send to Gemini (python compare_gemini.py measures that).\n")
