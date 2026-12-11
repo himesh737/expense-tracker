@@ -1,16 +1,18 @@
 """BudgetWise: the Streamlit UI. The logic lives in parsing, budget, report and charts."""
 from pathlib import Path
 
+import joblib
 import pandas as pd
 import streamlit as st
 
 from budget import category_totals, days_left_in_month, money, remaining_budget
+from categorizer import CATEGORIES, categorize, gemini_classify, normalize
 from charts import BAR_COLOR, pie_chart, to_png
 from parsing import guess_column, parse_amounts, read_expenses
 from report import build_prompt, generate_report
 
 SAMPLE_FILE = Path(__file__).parent / "expenses.csv"
-CATEGORIES = ["Food", "Transport", "Entertainment", "Healthcare", "Utilities", "Rent", "Shopping", "Miscellaneous"]
+MODEL_FILE = Path(__file__).parent / "models" / "categorizer.joblib"
 
 st.set_page_config(
     page_title="BudgetWise",
@@ -132,6 +134,54 @@ def use_sample_data(on):
     reset_results()
 
 
+@st.cache_resource  # load the model once, not on every rerun
+def load_categorizer():
+    return joblib.load(MODEL_FILE)
+
+
+@st.cache_data(show_spinner=False)  # Streamlit reruns on every click; don't re-ask Gemini each time
+def ask_gemini_cached(texts, _api_key):
+    return gemini_classify(list(texts), _api_key)
+
+
+def auto_categorize(df, desc_col):
+    """Add a 'Category (predicted)' column from the descriptions and return its name.
+
+    Model first; rows it's unsure about (usually unseen merchants) go to Gemini if the
+    user opts in, otherwise to the keyword rules. No trained model: keyword rules only.
+    """
+    texts = df[desc_col].map(normalize)
+    model = load_categorizer() if MODEL_FILE.exists() else None
+    ask_llm = None
+
+    if model is None:
+        st.warning("No trained model found (run `python train_categorizer.py`), so keyword rules are used instead.")
+    else:
+        api_key = st.secrets.get("GOOGLE_API_KEY")
+        use_gemini = st.checkbox(
+            "Ask Gemini about transactions the model isn't sure about",
+            disabled=not api_key, on_change=reset_results,
+            help="Sends those transaction descriptions (with numbers removed) to Google Gemini. "
+                 + ("" if api_key else "Needs GOOGLE_API_KEY in .streamlit/secrets.toml."),
+        )
+        if use_gemini:
+            def ask_llm(batch):
+                try:
+                    with st.spinner(f"Asking Gemini about {len(batch)} transactions..."):
+                        return ask_gemini_cached(tuple(batch), api_key)
+                except Exception as e:
+                    st.warning(f"Gemini failed ({e}), so keyword rules were used for those transactions.")
+                    return None
+
+    result = categorize(texts, model, ask_llm)
+    df["Category (predicted)"] = result["category"].values
+    df["Confidence"] = result["confidence"].values
+    df["Source"] = result["source"].values
+    shown = [desc_col, "Category (predicted)", "Source"] + (["Confidence"] if model is not None else [])
+    st.dataframe(df[shown], hide_index=True)
+    return "Category (predicted)"
+
+
 def show_results(df, amount_col, category_col, budget):
     """Summary, AI report, charts and export. Used by both upload and manual mode."""
     totals = category_totals(df, category_col, amount_col)
@@ -207,10 +257,22 @@ def upload_mode(uploaded_file, budget):
         "Please select the column that contains the amount/expenses:",
         cols, index=guess_column(cols, "amount"),
     )
-    category_col = st.selectbox(
-        "Please select the column that contains the categories of your expenses:",
-        cols, index=guess_column(cols, "categ"),
+    # Changing either of these changes the categories, so old results are reset
+    auto = st.checkbox(
+        "My file has no categories: auto-categorise using descriptions",
+        on_change=reset_results,
     )
+    if auto:
+        desc_col = st.selectbox(
+            "Column with transaction descriptions:",
+            cols, index=guess_column(cols, "desc"), on_change=reset_results,
+        )
+        category_col = auto_categorize(df, desc_col)
+    else:
+        category_col = st.selectbox(
+            "Please select the column that contains the categories of your expenses:",
+            cols, index=guess_column(cols, "categ"),
+        )
 
     if st.button("Calculate Expenses"):
         df[amount_col] = parse_amounts(df[amount_col])

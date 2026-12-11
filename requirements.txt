@@ -4,3 +4,5 @@ matplotlib>=3.8.0
 langchain-google-genai>=2.0.0
 langchain-core>=0.3.0
 openpyxl>=3.1.0
+scikit-learn>=1.10,<1.11  # the saved model only loads reliably on the version it was trained with
+joblib>=1.0.0
